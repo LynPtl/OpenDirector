@@ -5,6 +5,13 @@ export const settings = {
   "settings.close": "关闭设置",
   "settings.general": "通用",
   "settings.models": "模型接入",
+  "settings.taskSound": "任务提示音",
+  "settings.taskSoundHint": "任务完成、失败或需要决策时播放提示音。",
+  "settings.taskPopup": "任务弹窗",
+  "settings.taskPopupHint": "任务完成、失败或需要决策时显示应用内通知。",
+  "settings.taskVolume": "提示音音量",
+  "settings.taskVolumeHint": "调整任务提示音的音量，并试听当前音量。",
+  "settings.taskVolumePreview": "试听",
   "settings.watermark": "去除水印",
   "settings.watermarkHint":
     "关闭服务商模型 AI 生成内容中的可见水印。仅对未来生成内容生效，已生成的素材保留原状。",

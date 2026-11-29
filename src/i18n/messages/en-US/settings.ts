@@ -4,6 +4,16 @@ export const settings = {
   "settings.close": "Close settings",
   "settings.general": "General",
   "settings.models": "Model connections",
+  "settings.taskSound": "Task sound",
+  "settings.taskSoundHint":
+    "Play a chime when a task completes, fails, or needs a decision.",
+  "settings.taskPopup": "Task popup",
+  "settings.taskPopupHint":
+    "Show an in-app notification when a task completes, fails, or needs a decision.",
+  "settings.taskVolume": "Task sound volume",
+  "settings.taskVolumeHint":
+    "Adjust the task chime volume and preview the current level.",
+  "settings.taskVolumePreview": "Preview",
   "settings.watermark": "Remove watermark",
   "settings.watermarkHint":
     "Hide visible watermarks in model-generated content. This applies to future generations only; existing assets keep their current appearance.",

@@ -229,6 +229,33 @@
   gap: 4px;
   min-width: 88px;
 }
+.cw-settings-volume-control {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: minmax(110px, 170px) 40px auto;
+  align-items: center;
+  gap: 10px;
+}
+.cw-settings-volume-control output {
+  color: var(--settings-muted);
+  font-size: var(--settings-caption-size);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.cw-settings-preview {
+  min-height: var(--settings-control-height);
+  padding: 0 10px;
+  border: 1px solid var(--settings-border);
+  border-radius: 8px;
+  background: var(--settings-input);
+  color: var(--settings-text);
+  font: inherit;
+  font-size: var(--settings-caption-size);
+  cursor: pointer;
+}
+.cw-settings-preview:hover {
+  background: var(--settings-hover);
+}
 .cw-settings-dialog .cw-settings-switch {
   width: 36px;
   height: 22px;
@@ -401,6 +428,10 @@
   }
   .cw-settings-watermark {
     flex-direction: row;
+  }
+  .cw-settings-volume-control {
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr) 40px auto;
   }
   .cw-settings-field > select {
     width: 100%;

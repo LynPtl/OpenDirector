@@ -7,6 +7,12 @@ import type { SettingsModelKind } from "./ModelServiceForm";
 import type { Theme, ThemeControls } from "./theme";
 import { useI18n, useT } from "../i18n/I18nProvider";
 import type { Locale } from "../i18n/types";
+import {
+  setTaskNotificationPreference,
+  useTaskNotificationPreferences,
+} from "./taskNotificationPreferences";
+import { ControlSlider } from "./ControlSlider";
+import { playTaskSound } from "./taskSound";
 
 const categories = [
   { id: "models", labelKey: "settings.models", icon: "model" },
@@ -21,6 +27,7 @@ function GeneralSettings({
   theme: ThemeControls;
 }) {
   const { locale, setLocale, t } = useI18n();
+  const notifications = useTaskNotificationPreferences();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const saving = useRef(false);
@@ -73,6 +80,89 @@ function GeneralSettings({
           <option value="light">{t("common.light")}</option>
           <option value="dark">{t("common.dark")}</option>
         </select>
+      </div>
+      <div className="cw-settings-field">
+        <div>
+          <label id="settings-task-sound-label" htmlFor="settings-task-sound">
+            {t("settings.taskSound")}
+          </label>
+          <p id="settings-task-sound-hint">{t("settings.taskSoundHint")}</p>
+        </div>
+        <div className="cw-settings-switch-control">
+          <button
+            id="settings-task-sound"
+            className="cw-settings-switch"
+            role="switch"
+            aria-checked={notifications.sound}
+            aria-labelledby="settings-task-sound-label"
+            aria-describedby="settings-task-sound-hint settings-task-sound-status"
+            onClick={() =>
+              setTaskNotificationPreference("sound", !notifications.sound)
+            }
+          >
+            <span />
+          </button>
+          <p id="settings-task-sound-status" role="status">
+            {notifications.sound ? t("common.enabled") : t("common.disabled")}
+          </p>
+        </div>
+      </div>
+      <div className="cw-settings-field">
+        <div>
+          <label id="settings-task-popup-label" htmlFor="settings-task-popup">
+            {t("settings.taskPopup")}
+          </label>
+          <p id="settings-task-popup-hint">{t("settings.taskPopupHint")}</p>
+        </div>
+        <div className="cw-settings-switch-control">
+          <button
+            id="settings-task-popup"
+            className="cw-settings-switch"
+            role="switch"
+            aria-checked={notifications.popup}
+            aria-labelledby="settings-task-popup-label"
+            aria-describedby="settings-task-popup-hint settings-task-popup-status"
+            onClick={() =>
+              setTaskNotificationPreference("popup", !notifications.popup)
+            }
+          >
+            <span />
+          </button>
+          <p id="settings-task-popup-status" role="status">
+            {notifications.popup ? t("common.enabled") : t("common.disabled")}
+          </p>
+        </div>
+      </div>
+      <div className="cw-settings-field cw-settings-volume">
+        <div>
+          <label id="settings-task-volume-label" htmlFor="settings-task-volume">
+            {t("settings.taskVolume")}
+          </label>
+          <p id="settings-task-volume-hint">{t("settings.taskVolumeHint")}</p>
+        </div>
+        <div className="cw-settings-volume-control">
+          <ControlSlider
+            id="settings-task-volume"
+            min={0}
+            max={100}
+            step={5}
+            value={notifications.volume}
+            aria-labelledby="settings-task-volume-label"
+            aria-describedby="settings-task-volume-hint"
+            onChange={(event) =>
+              setTaskNotificationPreference("volume", Number(event.target.value))
+            }
+          />
+          <output htmlFor="settings-task-volume">{notifications.volume}%</output>
+          <button
+            type="button"
+            className="cw-settings-preview"
+            disabled={notifications.volume === 0}
+            onClick={() => playTaskSound("completed", notifications.volume)}
+          >
+            {t("settings.taskVolumePreview")}
+          </button>
+        </div>
       </div>
       <div className="cw-settings-field cw-settings-watermark">
         <div>
