@@ -1799,9 +1799,40 @@
   border-color: #ff667555;
   color: #ffc9d1;
 }
-.cw-toast > span {
+.cw-toast-content {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+}
+.cw-toast-content > span {
   overflow-wrap: anywhere;
   line-height: 1.5;
+}
+.cw-toast-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  opacity: 0.78;
+  overflow-wrap: anywhere;
+}
+.cw-toast-action {
+  margin-top: 2px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.4;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.cw-toast-action:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 .cw-toast-close {
   display: inline-flex;

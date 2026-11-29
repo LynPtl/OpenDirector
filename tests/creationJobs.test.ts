@@ -41,6 +41,15 @@ test("the history projection retains the execution revision used by confirmed re
   assert.equal(projected.status, "failed");
 });
 
+test("job rows retain the agent turn that submitted them", () => {
+  const { snapshot, active } = fixture();
+  const agentJob = { ...active, agentRunId: crypto.randomUUID() };
+  const [manual] = creationJobs({ ...snapshot, jobs: [active] });
+  const [agent] = creationJobs({ ...snapshot, jobs: [agentJob] });
+  assert.equal(manual!.agentRunId, undefined);
+  assert.equal(agent!.agentRunId, agentJob.agentRunId);
+});
+
 test("a slow old preview cannot delay preparation or cancellation metadata", async () => {
   const { snapshot, active } = fixture();
   const asset = snapshot.assets.find(

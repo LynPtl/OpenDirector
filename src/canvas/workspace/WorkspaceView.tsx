@@ -106,6 +106,7 @@ import { TimelineOutputShortcut, useTimelineOutput } from "../TimelineOutput";
 import { CANVAS_TOOLS, createCanvasToolTask, initialToolParameters } from "../toolCatalog";
 import { imagePresetsFromFields } from "../promptSkill.ts";
 
+import type { AgentTaskNotice } from "../taskNotifications.ts";
 import { translateToolText } from "../toolText.ts";
 import { ToolEditor } from "../ToolEditor";
 import { TooltipButton } from "../TooltipButton";
@@ -347,6 +348,31 @@ export function WorkspaceView({ rt, editingState, editSession }: {
     zoomMenu,
   } = rt;
 
+  const openAssistant = useCallback(
+    () => setAssistantOpen(true),
+    [setAssistantOpen],
+  );
+  const notifyAgentTask = useCallback(
+    (notice: AgentTaskNotice) => {
+      const status = t(
+        notice.outcome === "completed"
+          ? "taskNotifications.agent.completed"
+          : notice.outcome === "failed"
+            ? "taskNotifications.agent.failed"
+            : "taskNotifications.agent.decision",
+      );
+      notify(t("taskNotifications.message", { task: notice.task, status }), {
+        title: notice.project,
+        error: notice.outcome === "failed",
+        sound: notice.outcome,
+        action: {
+          label: t("taskNotifications.action.conversation"),
+          run: notice.run,
+        },
+      });
+    },
+    [notify, t],
+  );
 
   /**
    * Example canvases: one cached catalog feeds both the empty-state buttons and
@@ -2737,7 +2763,9 @@ export function WorkspaceView({ rt, editingState, editSession }: {
                 ?.focus(),
             );
           }}
+          onOpen={openAssistant}
           onTurnEnd={() => void syncServiceResults()}
+          onTaskNotice={notifyAgentTask}
           onModelSelections={setAssistantModels}
           onAgentModel={onAgentModel}
           onPrepareReferences={() => persist(historyRef.current.present)}

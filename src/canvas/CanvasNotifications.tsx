@@ -1,26 +1,51 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CanvasIcon } from "./CanvasIcon";
 import { useT } from "../i18n/I18nProvider";
+import { installTaskSoundUnlock, playTaskSound } from "./taskSound.ts";
+import type { TaskOutcome } from "./taskNotifications.ts";
+
+export interface CanvasNotificationAction {
+  label: string;
+  run: () => void;
+}
+
+export interface CanvasNotifyOptions {
+  /** A failure, drawn in the danger colour and announced as an alert. */
+  error?: boolean;
+  /** Project or task name shown above the message. */
+  title?: string;
+  /** A task outcome that also plays its short chime. */
+  sound?: TaskOutcome;
+  action?: CanvasNotificationAction;
+}
 
 interface CanvasNotification {
   id: number;
   message: string;
-  /** A failure, drawn in the danger colour and announced as an alert. */
   error?: boolean;
+  title?: string;
+  action?: CanvasNotificationAction;
 }
 
 export function useCanvasNotifications() {
   const [notifications, setNotifications] = useState<CanvasNotification[]>([]);
   const sequence = useRef(0);
-  const notify = useCallback((message: string, options?: { error?: boolean }) => {
-    if (!message) return;
-    const notification = {
-      id: ++sequence.current,
-      message,
-      ...(options?.error ? { error: true } : {}),
-    };
-    setNotifications((current) => [...current, notification]);
-  }, []);
+  useEffect(() => installTaskSoundUnlock(), []);
+  const notify = useCallback(
+    (message: string, options?: CanvasNotifyOptions) => {
+      if (!message) return;
+      const notification = {
+        id: ++sequence.current,
+        message,
+        ...(options?.error ? { error: true } : {}),
+        ...(options?.title ? { title: options.title } : {}),
+        ...(options?.action ? { action: options.action } : {}),
+      };
+      if (options?.sound) playTaskSound(options.sound);
+      setNotifications((current) => [...current, notification]);
+    },
+    [],
+  );
   const dismiss = useCallback((id: number) => {
     setNotifications((current) => current.filter((item) => item.id !== id));
   }, []);
@@ -40,7 +65,14 @@ function Notification({
   const [exiting, setExiting] = useState(false);
   const paused = hovered || focused;
   const remaining = useRef(
-    Math.max(3800, Math.min(8000, notification.message.length * 100)),
+    Math.max(
+      3800,
+      Math.min(
+        notification.action ? 12000 : 8000,
+        (notification.title?.length ?? 0) +
+          notification.message.length * 100,
+      ),
+    ),
   );
 
   useEffect(() => {
@@ -76,12 +108,32 @@ function Notification({
               setFocused(false);
           }}
         >
-          <span
-            role={notification.error ? "alert" : "status"}
-            aria-atomic="true"
-          >
-            {notification.message}
-          </span>
+          <div className="cw-toast-content">
+            {notification.title && (
+              <strong className="cw-toast-title">{notification.title}</strong>
+            )}
+            <span
+              role={notification.error ? "alert" : "status"}
+              aria-atomic="true"
+            >
+              {notification.message}
+            </span>
+            {notification.action && (
+              <button
+                type="button"
+                className="cw-toast-action"
+                onClick={() => {
+                  try {
+                    notification.action?.run();
+                  } finally {
+                    setExiting(true);
+                  }
+                }}
+              >
+                {notification.action.label}
+              </button>
+            )}
+          </div>
           <button
             type="button"
             className="cw-toast-close"

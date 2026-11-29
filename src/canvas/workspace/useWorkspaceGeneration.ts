@@ -1,5 +1,5 @@
 import { getEditingState } from "../../backend/editSession.ts";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage, json, storageRequest } from "../../backend/api.ts";
 import { creationClient, creationPath } from "../../backend/creationClient.ts";
 import { type GenerationRequest } from "../../backend/generation.ts";
@@ -22,6 +22,13 @@ import {
 
 import { expectedDuration, recordDuration } from "../generationDurations";
 import { type GenerationJob as Job } from "../generationHistory";
+import { projectDisplayName } from "../projectDisplayName";
+import {
+  TaskNotificationLedger,
+  canvasTaskNotificationKey,
+  isUserCanvasTask,
+  type TaskOutcome,
+} from "../taskNotifications";
 
 import { lockedNodeIds } from "../hierarchy";
 import { imageAnnotationPayload } from "../imageActionPayload";
@@ -160,6 +167,80 @@ export function useWorkspaceGeneration(
       notifications: new JobFailureNotifications(),
     };
   const failureNotifications = failureWatch.current.notifications;
+  const notificationWatch = useRef({
+    documentId: doc.id,
+    openedAt: Date.now(),
+    ledger: new TaskNotificationLedger(),
+  });
+  if (notificationWatch.current.documentId !== doc.id)
+    notificationWatch.current = {
+      documentId: doc.id,
+      openedAt: Date.now(),
+      ledger: new TaskNotificationLedger(),
+    };
+  const taskLedger = notificationWatch.current.ledger;
+  const notifyTaskOutcome = useCallback(
+    (job: Job, outcome: TaskOutcome) => {
+      if (!isUserCanvasTask(job)) return;
+      if (!taskLedger.claim(canvasTaskNotificationKey(doc.id, job))) return;
+      const id = job.targetNodeId ?? job.nodeId;
+      const node = [...doc.nodes, ...(doc.hiddenNodes ?? [])].find(
+        (item) => item.id === id,
+      );
+      const name = node?.data.title ?? job.targetTitle ?? job.title;
+      const detail =
+        outcome === "failed"
+          ? (job.failure ?? (job.tool ? job.message : undefined))?.trim()
+          : undefined;
+      const status = t(
+        outcome === "completed"
+          ? "taskNotifications.canvas.completed"
+          : "taskNotifications.canvas.failed",
+      );
+      notify(
+        detail
+          ? t("taskNotifications.messageDetail", { task: name, status, detail })
+          : t("taskNotifications.message", { task: name, status }),
+        {
+          title:
+            projectDisplayName(t, doc.title, doc.defaultNameIndex) ||
+            t("canvas.project.defaultName"),
+          error: outcome === "failed",
+          sound: outcome,
+          action: {
+            label: t("taskNotifications.action.canvas"),
+            run: () => {
+              if (!doc.nodes.some((item) => item.id === id)) {
+                notify(t("canvas.workspace.toast.configNotVisible"));
+                return;
+              }
+              rt.setSelected([id]);
+              requestAnimationFrame(
+                () =>
+                  void rt.flow.fitView({
+                    nodes: [{ id }],
+                    padding: 0.7,
+                    maxZoom: 1,
+                    duration: 200,
+                  }),
+              );
+            },
+          },
+        },
+      );
+    },
+    [
+      doc.defaultNameIndex,
+      doc.hiddenNodes,
+      doc.id,
+      doc.nodes,
+      doc.title,
+      notify,
+      rt,
+      t,
+      taskLedger,
+    ],
+  );
   const recoverServiceTask = async (job: Job) => {
     if (!job.taskId) return;
     const receipt = await creationClient(doc.id).control(job.taskId, "recover");
@@ -516,22 +597,25 @@ export function useWorkspaceGeneration(
     for (const job of jobs) {
       if (job.status === "running" && job.createdAt)
         observedRuns.current.set(job.id, job.createdAt);
-      if (job.status === "succeeded" && job.createdAt && job.durationKey) {
-        const finished =
-          job.finishedAt ??
-          (observedRuns.current.has(job.id) ? Date.now() : undefined);
-        if (finished)
+      if (job.status === "succeeded" && job.createdAt) {
+        const watched =
+          observedRuns.current.has(job.id) ||
+          job.createdAt >= notificationWatch.current.openedAt;
+        const finished = job.finishedAt ?? (watched ? Date.now() : undefined);
+        if (job.durationKey && finished)
           recordDuration(
             job.durationKey,
             finished - job.createdAt,
             job.taskId ?? job.id,
           );
+        // Only a run this view watched is news; a reopened canvas is history.
+        if (watched) notifyTaskOutcome(job, "completed");
         observedRuns.current.delete(job.id);
       }
       if (["failed", "cancelled", "interrupted"].includes(job.status))
         observedRuns.current.delete(job.id);
     }
-  }, [jobs]);
+  }, [jobs, notifyTaskOutcome]);
 
   /** A job the service gives up on must say so: the node otherwise just stays
    * empty and the prompt looks like it did nothing. Failures that predate this
@@ -539,6 +623,12 @@ export function useWorkspaceGeneration(
   useEffect(() => {
     for (const job of jobs) {
       if (!failureNotifications.observe(job)) continue;
+      // Agent-submitted work reports through its owning turn, not separately.
+      if (!job.tool && job.agentRunId) continue;
+      if (isUserCanvasTask(job)) {
+        notifyTaskOutcome(job, "failed");
+        continue;
+      }
       const node = [...doc.nodes, ...(doc.hiddenNodes ?? [])].find(
         (item) => item.id === (job.targetNodeId ?? job.nodeId),
       );
@@ -554,7 +644,15 @@ export function useWorkspaceGeneration(
           : t("generation.error.jobFailed", { name }),
       );
     }
-  }, [jobs, doc.nodes, doc.hiddenNodes, failureNotifications, notify, t]);
+  }, [
+    jobs,
+    doc.nodes,
+    doc.hiddenNodes,
+    failureNotifications,
+    notify,
+    notifyTaskOutcome,
+    t,
+  ]);
 
   const toolPlacementQueue = useRef<Promise<unknown>>(Promise.resolve());
   const placingTools = useRef(new Set<string>());

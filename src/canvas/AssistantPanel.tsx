@@ -42,6 +42,12 @@ import { useProjectMentionAssets } from "./useProjectMentionAssets";
 import { useReferenceUploads } from "./useReferenceUploads.tsx";
 import { useT } from "../i18n/I18nProvider.tsx";
 import type { MessageKey } from "../i18n/types.ts";
+import {
+  agentTaskNotificationKey,
+  agentTaskOutcome,
+  TaskNotificationLedger,
+  type AgentTaskNotice,
+} from "./taskNotifications.ts";
 import { AssetMedia } from "./useAssetMedia.tsx";
 
 function kindOf(asset: ChatAsset) {
@@ -67,7 +73,9 @@ export function AssistantPanel({
   layout,
   selectionRequest,
   onClose,
+  onOpen,
   onTurnEnd,
+  onTaskNotice,
   onModelSelections,
   onAgentModel,
   onOpenSettings,
@@ -84,7 +92,9 @@ export function AssistantPanel({
   layout: AssistantLayout;
   selectionRequest: number;
   onClose: () => void;
+  onOpen: () => void;
   onTurnEnd: () => void;
+  onTaskNotice: (notice: AgentTaskNotice) => void;
   /** Lets the canvas default new nodes to the model this dialog is using. */
   onModelSelections?: (selections: ModelSelections) => void;
   onAgentModel?: (projectId: string, selection: AssistantModelSelection | null) => void;
@@ -177,6 +187,81 @@ export function AssistantPanel({
     }
     return changed;
   };
+  const taskWatch = useRef({
+    documentId,
+    openedAt: Date.now(),
+    ledger: new TaskNotificationLedger(),
+    observed: new Map<string, string>(),
+  });
+  if (taskWatch.current.documentId !== documentId)
+    taskWatch.current = {
+      documentId,
+      openedAt: Date.now(),
+      ledger: new TaskNotificationLedger(),
+      observed: new Map<string, string>(),
+    };
+  useEffect(() => {
+    if (!chat.loaded || chat.changing) return;
+    const watch = taskWatch.current;
+    for (const message of value.messages) {
+      if (message.role !== "assistant") continue;
+      const outcome = agentTaskOutcome(message);
+      const previous = watch.observed.get(message.id);
+      watch.observed.set(message.id, message.status);
+      if (!outcome) continue;
+      const finishedAt = message.finishedAt
+        ? Date.parse(message.finishedAt)
+        : undefined;
+      const fresh =
+        previous === "streaming" ||
+        (previous === undefined &&
+          finishedAt !== undefined &&
+          finishedAt >= watch.openedAt);
+      if (!fresh) continue;
+      const conversationId = value.conversationId;
+      const key = agentTaskNotificationKey(
+        documentId,
+        conversationId,
+        message.id,
+        outcome,
+      );
+      if (!watch.ledger.claim(key)) continue;
+      const index = value.messages.indexOf(message);
+      const userMessage = [...value.messages.slice(0, index)]
+        .reverse()
+        .find((item) => item.role === "user");
+      const thread = chat.threads.find(
+        (item) => item.id === conversationId,
+      );
+      const task =
+        thread?.title?.trim() ||
+        userMessage?.text.trim().slice(0, 80) ||
+        t("assistant.sessions.untitled");
+      onTaskNotice({
+        key,
+        outcome,
+        project: documentTitle,
+        task,
+        run: () => {
+          onOpen();
+          if (latest.current.value.conversationId !== conversationId)
+            void chat.changeConversation(conversationId);
+          requestAnimationFrame(() => editor.current?.focus());
+        },
+      });
+    }
+  }, [
+    chat.loaded,
+    chat.changing,
+    chat.threads,
+    chat.value.conversationId,
+    documentId,
+    documentTitle,
+    onOpen,
+    onTaskNotice,
+    t,
+    value.messages,
+  ]);
   useEffect(() => {
     if (!open || chat.sending || !value.draftContent) return;
     const content = currentReferences(

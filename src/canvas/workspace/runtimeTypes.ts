@@ -3,6 +3,7 @@ import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { useToolCatalog } from "../../backend/tools.ts";
 import type { Translate } from "../../i18n/I18nProvider.tsx";
 import type { Locale } from "../../i18n/types.ts";
+import type { CanvasNotifyOptions } from "../CanvasNotifications.tsx";
 import type { GenerationJob } from "../generationHistory.ts";
 import type { NodeGenerationActivity } from "../generationActivity.ts";
 import type { CanvasHistory } from "../history.ts";
@@ -51,7 +52,7 @@ export interface WorkspaceRuntime extends WorkspaceState, WorkspaceSetters {
   t: Translate;
   locale: Locale;
   setLocale: (locale: Locale) => void;
-  notify: (message: string, options?: { error?: boolean }) => void;
+  notify: (message: string, options?: CanvasNotifyOptions) => void;
   flow: ReactFlowInstance<WorkspaceFlowNode, Edge>;
   jobs: GenerationJob[];
   setJobs: Dispatch<SetStateAction<GenerationJob[]>>;
