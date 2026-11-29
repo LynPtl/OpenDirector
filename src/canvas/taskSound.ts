@@ -47,12 +47,16 @@ const TONES: Record<TaskOutcome, readonly [number, number, number][]> = {
   ],
 };
 
-/** Play one task chime. Silent until a user gesture has unlocked audio. */
-export function playTaskSound(outcome: TaskOutcome) {
+const MAX_GAIN = 0.4;
+
+/** Play one task chime at a 0–100 volume. Silent until audio is unlocked. */
+export function playTaskSound(outcome: TaskOutcome, volume = 30) {
   const current = audioContext();
   if (!current) return;
   resume(current);
   if (current.state !== "running") return;
+  const peak = MAX_GAIN * (Math.max(0, Math.min(100, volume)) / 100);
+  if (peak <= 0) return;
   const start = current.currentTime + 0.01;
   for (const [frequency, offset, duration] of TONES[outcome]) {
     const oscillator = current.createOscillator();
@@ -60,7 +64,7 @@ export function playTaskSound(outcome: TaskOutcome) {
     oscillator.type = "sine";
     oscillator.frequency.setValueAtTime(frequency, start + offset);
     gain.gain.setValueAtTime(0.0001, start + offset);
-    gain.gain.exponentialRampToValueAtTime(0.12, start + offset + 0.02);
+    gain.gain.exponentialRampToValueAtTime(peak, start + offset + 0.02);
     gain.gain.exponentialRampToValueAtTime(
       0.0001,
       start + offset + duration,

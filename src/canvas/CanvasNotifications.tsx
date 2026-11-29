@@ -3,6 +3,7 @@ import { CanvasIcon } from "./CanvasIcon";
 import { useT } from "../i18n/I18nProvider";
 import { installTaskSoundUnlock, playTaskSound } from "./taskSound.ts";
 import type { TaskOutcome } from "./taskNotifications.ts";
+import { taskNotificationPreferences } from "./taskNotificationPreferences.ts";
 
 export interface CanvasNotificationAction {
   label: string;
@@ -34,6 +35,11 @@ export function useCanvasNotifications() {
   const notify = useCallback(
     (message: string, options?: CanvasNotifyOptions) => {
       if (!message) return;
+      const preferences = taskNotificationPreferences();
+      const task = options?.sound !== undefined;
+      if (task && options.sound && preferences.sound) playTaskSound(options.sound, preferences.volume);
+      // A task can keep its chime while its popup is switched off.
+      if (task && !preferences.popup) return;
       const notification = {
         id: ++sequence.current,
         message,
@@ -41,7 +47,6 @@ export function useCanvasNotifications() {
         ...(options?.title ? { title: options.title } : {}),
         ...(options?.action ? { action: options.action } : {}),
       };
-      if (options?.sound) playTaskSound(options.sound);
       setNotifications((current) => [...current, notification]);
     },
     [],
