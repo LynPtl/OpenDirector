@@ -40,6 +40,8 @@ export interface GenerationJob {
   /** Service-reported reason for a failed or interrupted execution. */
   failure?: string;
   taskId?: string;
+  /** Agent turn that submitted this job; absent for work started in the canvas. */
+  agentRunId?: string;
   serviceTask?: {
     protocol?: string | null;
     externalTaskId?: string | null;

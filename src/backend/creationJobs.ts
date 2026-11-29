@@ -56,6 +56,7 @@ export function creationJobs(
       nodeId: job.originItemId ?? spec.id,
       title: spec.prompt.slice(0, 60) || tNow("errors.backend.generationTask"),
       taskId: job.id,
+      ...(job.agentRunId ? { agentRunId: job.agentRunId } : {}),
       status:
         job.status === "queued" || job.status === "running"
           ? "running"

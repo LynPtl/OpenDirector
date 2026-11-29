@@ -110,6 +110,7 @@ import { TimelineOutputShortcut, useTimelineOutput } from "../TimelineOutput";
 import { CANVAS_TOOLS, createCanvasToolTask, initialToolParameters } from "../toolCatalog";
 import { imagePresetsFromFields } from "../promptSkill.ts";
 
+import type { AgentTaskNotice } from "../taskNotifications.ts";
 import { translateToolText } from "../toolText.ts";
 import { ToolEditor } from "../ToolEditor";
 import { TooltipButton } from "../TooltipButton";
@@ -373,6 +374,31 @@ export function WorkspaceView({ rt, editingState, editSession }: {
     return new Promise(resolve => { canvasEntry.current = resolve; });
   }
   const viewChatResult = useChatResultLocation(rt, requestCanvasEntry);
+  const openAssistant = useCallback(
+    () => setAssistantOpen(true),
+    [setAssistantOpen],
+  );
+  const notifyAgentTask = useCallback(
+    (notice: AgentTaskNotice) => {
+      const status = t(
+        notice.outcome === "completed"
+          ? "taskNotifications.agent.completed"
+          : notice.outcome === "failed"
+            ? "taskNotifications.agent.failed"
+            : "taskNotifications.agent.decision",
+      );
+      notify(t("taskNotifications.message", { task: notice.task, status }), {
+        title: notice.project,
+        error: notice.outcome === "failed",
+        sound: notice.outcome,
+        action: {
+          label: t("taskNotifications.action.conversation"),
+          run: notice.run,
+        },
+      });
+    },
+    [notify, t],
+  );
 
   const [exampleEntries, setExampleEntries] = useState<ExampleEntry[] | null>(null);
   const [welcomeExampleId, setWelcomeExampleId] = useState<string | null>(null);
@@ -2718,10 +2744,12 @@ export function WorkspaceView({ rt, editingState, editSession }: {
                 ?.focus(),
             );
           }}
+          onOpen={openAssistant}
           onTurnEnd={() => void syncServiceResults()}
           onPreviewResult={setPreview}
           onViewResultOnCanvas={viewChatResult}
           onEditResult={rt.openProjectEditor}
+          onTaskNotice={notifyAgentTask}
           onModelSelections={setAssistantModels}
           onAgentModel={onAgentModel}
           onPrepareReferences={() => persist(historyRef.current.present)}

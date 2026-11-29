@@ -19,6 +19,7 @@ import { library } from "./library.ts";
 import { models } from "./models.ts";
 import { settings } from "./settings.ts";
 import { timeline } from "./timeline.ts";
+import { taskNotifications } from "./taskNotifications.ts";
 import { tools } from "./tools.ts";
 
 type ZhCatalog = typeof import("../zh-CN/index.ts").zhCN;
@@ -38,6 +39,7 @@ export const enUS: Record<keyof ZhCatalog, MessageEntry> = {
   ...canvasNodes,
   ...canvasWorkspace,
   ...generation,
+  ...taskNotifications,
   ...tools,
   ...editors,
   ...timeline,

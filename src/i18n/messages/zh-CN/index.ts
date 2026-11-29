@@ -18,6 +18,7 @@ import { library } from "./library.ts";
 import { models } from "./models.ts";
 import { settings } from "./settings.ts";
 import { timeline } from "./timeline.ts";
+import { taskNotifications } from "./taskNotifications.ts";
 import { tools } from "./tools.ts";
 
 /** Canonical copy. Every other locale must provide the same keys. */
@@ -35,6 +36,7 @@ export const zhCN = {
   ...canvasNodes,
   ...canvasWorkspace,
   ...generation,
+  ...taskNotifications,
   ...tools,
   ...editors,
   ...timeline,
