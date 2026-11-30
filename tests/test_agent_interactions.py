@@ -34,7 +34,7 @@ async def test_ask_user_waits_for_the_authoritative_answer(tmp_path):
         'options': [{'id': 'warm', 'label': 'Warm'}, {'id': 'cool', 'label': 'Cool'}],
         'allowFreeText': False,
     }))
-    while not gate.pending:
+    while not events:
         await asyncio.sleep(0)
     interaction_id = next(iter(gate.pending))
     assert persisted[-1]['status'] == 'pending'
@@ -59,7 +59,7 @@ async def test_an_answer_must_match_the_authoritative_options(tmp_path):
         'options': [{'id': 'warm', 'label': 'Warm'}],
         'allowFreeText': False,
     }))
-    while not gate.pending:
+    while not persisted or not gate.pending:
         await asyncio.sleep(0)
     interaction_id = next(iter(gate.pending))
     with pytest.raises(ProjectError):
@@ -77,7 +77,7 @@ async def test_closing_a_turn_cancels_an_unanswered_interaction(tmp_path):
         persisted.append(interaction.payload())
     gate = InteractionGate(turn_id=uuid4(), conversation_id=None, persist=persist, emit=events.append)
     task = asyncio.create_task(gate.ask('call-1', {'question': 'Continue?'}))
-    while not gate.pending:
+    while not events:
         await asyncio.sleep(0)
     await gate.close()
     with pytest.raises(asyncio.CancelledError):
@@ -98,7 +98,57 @@ async def test_a_pending_interaction_releases_and_reacquires_the_turn_lease(tmp_
     gate = InteractionGate(turn_id=uuid4(), conversation_id=None, persist=persist,
         emit=lambda event: None, wait=wait, resume=resume)
     task = asyncio.create_task(gate.ask('call-1', {'question': 'Continue?'}))
+    while not steps:
+        await asyncio.sleep(0)
     while not gate.pending:
+        await asyncio.sleep(0)
+    assert steps == ['pause']
+    assert await gate.answer(next(iter(gate.pending)), {'text': 'Yes'}) is True
+    assert steps == ['pause', 'resume']
+    assert (await task)['text'] == 'Yes'
+
+
+@pytest.mark.anyio
+async def test_closing_during_pause_cancels_the_pending_question():
+    persisted, events, steps = [], [], []
+    release = asyncio.Event()
+    async def persist(interaction):
+        persisted.append(interaction.payload())
+    async def wait():
+        steps.append('pause')
+        await release.wait()
+    gate = InteractionGate(turn_id=uuid4(), conversation_id=None, persist=persist,
+        emit=events.append, wait=wait)
+    task = asyncio.create_task(gate.ask('call-1', {'question': 'Continue?'}))
+    while not steps:
+        await asyncio.sleep(0)
+    await gate.close()
+    release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert persisted[-1]['status'] == 'cancelled'
+    assert [event['interaction']['status'] for event in events] == ['cancelled']
+
+
+@pytest.mark.anyio
+async def test_interaction_event_waits_for_the_paused_lease(tmp_path):
+    persisted, steps, events = [], [], []
+    release = asyncio.Event()
+    async def persist(interaction):
+        persisted.append(interaction.payload())
+    async def wait():
+        steps.append('pause')
+        await release.wait()
+    async def resume():
+        steps.append('resume')
+    gate = InteractionGate(turn_id=uuid4(), conversation_id=None, persist=persist,
+        emit=events.append, wait=wait, resume=resume)
+    task = asyncio.create_task(gate.ask('call-1', {'question': 'Continue?'}))
+    while not steps:
+        await asyncio.sleep(0)
+    assert events == []
+    release.set()
+    while not events:
         await asyncio.sleep(0)
     assert steps == ['pause']
     assert await gate.answer(next(iter(gate.pending)), {'text': 'Yes'}) is True

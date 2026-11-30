@@ -108,16 +108,25 @@ class InteractionGate:
         if not interaction.options and not interaction.allowFreeText:
             raise ProjectError('ask_user 必须提供选项或允许自由回答。', 422)
         await self.persist(interaction)
-        self.emit({'type': 'interaction', 'interaction': interaction.payload()})
-        if self.wait_for_user is not None:
-            await self.wait_for_user()
+        if self.closed:
+            interaction.status = 'cancelled'
+            await self.persist(interaction)
+            raise ProjectError('本轮已结束，不能再等待用户输入。', 409)
         loop = asyncio.get_running_loop()
         future = loop.create_future()
+        # Register before releasing the lease. The pending event is published
+        # after the lease is released, but a close during that pause must still
+        # have a future to cancel instead of leaving this call stranded.
         self.pending[interaction.id] = (interaction, future)
         try:
+            if self.wait_for_user is not None:
+                await self.wait_for_user()
+            if future.cancelled():
+                return await future
+            self.emit({'type': 'interaction', 'interaction': interaction.payload()})
             return await future
         except asyncio.CancelledError:
-            if not future.done() and interaction.status == 'pending':
+            if interaction.status == 'pending':
                 interaction.status = 'cancelled'
                 await self.persist(interaction)
                 self.emit({'type': 'interaction', 'interaction': interaction.payload()})
