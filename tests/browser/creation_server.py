@@ -163,6 +163,15 @@ if args.assistant_fixture:
     async def fixture_agent(self, run):
         assistant_contexts.append(run.messages)
         prompt = run.messages[-1]['content'].partition('\n')[0]
+        if prompt == '权威决策验收':
+            yield {'type': 'delta', 'text': '需要你选择方向。'}
+            answer = await run.interactions.ask('decision-evidence', {
+                'question': '选择方向',
+                'options': [{'id': 'warm', 'label': '暖色'}, {'id': 'cool', 'label': '冷色'}],
+                'allowFreeText': True,
+            })
+            yield {'type': 'delta', 'text': f"已选择 {answer.get('optionId') or answer.get('text')}。"}
+            return
         if prompt == 'Result card: timeline':
             # A timeline-only delivery uses the same command and run ledger as an Agent turn.
             editor_id, item_id = str(uuid4()), str(uuid4())

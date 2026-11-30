@@ -165,6 +165,12 @@
       "note": "Mode layout, drafts, references, viewport and active turn/job preservation in both languages; needs --assistant-fixture services."
     },
     {
+      "file": "decision_workspace_modes.mjs",
+      "fixture": true,
+      "lanes": ["extendedFixture"],
+      "note": "Pending authoritative decision survives Agent/Canvas mode changes, keeps one notification and resumes after the answer; needs --assistant-fixture services."
+    },
+    {
       "file": "bilingual_defaults.mjs",
       "fixture": true,
       "previewSafe": true,
