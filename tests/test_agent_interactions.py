@@ -105,9 +105,8 @@ async def test_concurrent_answers_claim_the_question_once():
     first = asyncio.create_task(gate.answer(interaction_id, {'text': 'first'}))
     await entered.wait()
     second = asyncio.create_task(gate.answer(interaction_id, {'text': 'second'}))
-    assert await asyncio.wait_for(second, 0.2) is False
     release.set()
-    assert await first is True
+    assert (await first, await second) == (True, False)
     assert (await task)['text'] == 'first'
     assert resumes == ['resume']
     assert [item['status'] for item in persisted] == ['pending', 'answered']
@@ -156,6 +155,33 @@ async def test_closing_during_pause_cancels_the_pending_question():
         await task
     assert persisted[-1]['status'] == 'cancelled'
     assert [event['interaction']['status'] for event in events] == ['cancelled']
+
+
+@pytest.mark.anyio
+async def test_close_waits_for_an_in_flight_answer():
+    persisted, events, entered = [], [], asyncio.Event()
+    release = asyncio.Event()
+    async def persist(interaction):
+        persisted.append(interaction.payload())
+    async def resume():
+        entered.set()
+        await release.wait()
+    gate = InteractionGate(turn_id=uuid4(), conversation_id=None, persist=persist,
+        emit=events.append, resume=resume)
+    task = asyncio.create_task(gate.ask('call-1', {'question': 'Continue?'}))
+    while not events:
+        await asyncio.sleep(0)
+    interaction_id = next(iter(gate.pending))
+    answer = asyncio.create_task(gate.answer(interaction_id, {'text': 'Yes'}))
+    await entered.wait()
+    closed = asyncio.create_task(gate.close())
+    await asyncio.sleep(0)
+    assert not closed.done()
+    release.set()
+    assert await answer is True
+    await closed
+    assert [item['status'] for item in persisted] == ['pending', 'answered']
+    assert [event['interaction']['status'] for event in events] == ['pending', 'answered']
 
 
 @pytest.mark.anyio

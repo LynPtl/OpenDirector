@@ -86,6 +86,7 @@ class InteractionGate:
         self.resume_after_user = resume
         self.pending: dict[str, tuple[Interaction, asyncio.Future]] = {}
         self.answering: set[str] = set()
+        self.answer_lock = asyncio.Lock()
         self.closed = False
 
     async def ask(self, call_id: str, arguments: dict) -> dict:
@@ -136,51 +137,53 @@ class InteractionGate:
             self.pending.pop(interaction.id, None)
 
     async def answer(self, interaction_id: str, answer: dict) -> bool:
-        entry = self.pending.get(interaction_id)
-        if entry is None or entry[1].done() or interaction_id in self.answering:
-            return False
-        interaction, future = entry
-        option_id = answer.get('optionId')
-        text = (answer.get('text') or '').strip()
-        if option_id is not None and option_id not in {option['id'] for option in interaction.options}:
-            raise ProjectError('所选选项不属于本次询问。', 409)
-        if not interaction.allowFreeText and not option_id:
-            raise ProjectError('请选择一个选项。', 422)
-        if not text and not option_id:
-            raise ProjectError('请输入回答或选择选项。', 422)
-        # Claim before the first await. Two tabs can submit the same answer at
-        # once; the loser must return False (HTTP 409), not resume or persist.
-        self.answering.add(interaction_id)
-        try:
-            if self.resume_after_user is not None:
-                await self.resume_after_user()
-            if future.done():
+        async with self.answer_lock:
+            entry = self.pending.get(interaction_id)
+            if self.closed or entry is None or entry[1].done() or interaction_id in self.answering:
                 return False
-            interaction.status = 'answered'
-            interaction.answer = answer
-            await self.persist(interaction)
-            self.emit({'type': 'interaction', 'interaction': interaction.payload()})
-            self.pending.pop(interaction_id, None)
-            if not future.done():
-                future.set_result(answer)
-            return True
-        except Exception:
-            if interaction.status == 'answered':
-                interaction.status = 'pending'
-                interaction.answer = None
-            raise
-        finally:
-            self.answering.discard(interaction_id)
+            interaction, future = entry
+            option_id = answer.get('optionId')
+            text = (answer.get('text') or '').strip()
+            if option_id is not None and option_id not in {option['id'] for option in interaction.options}:
+                raise ProjectError('所选选项不属于本次询问。', 409)
+            if not interaction.allowFreeText and not option_id:
+                raise ProjectError('请选择一个选项。', 422)
+            if not text and not option_id:
+                raise ProjectError('请输入回答或选择选项。', 422)
+            # Claim before the first await. Two tabs can submit the same answer
+            # at once; the loser returns False (HTTP 409), not resume or persist.
+            self.answering.add(interaction_id)
+            try:
+                if self.resume_after_user is not None:
+                    await self.resume_after_user()
+                if future.done():
+                    return False
+                interaction.status = 'answered'
+                interaction.answer = answer
+                await self.persist(interaction)
+                self.emit({'type': 'interaction', 'interaction': interaction.payload()})
+                self.pending.pop(interaction_id, None)
+                if not future.done():
+                    future.set_result(answer)
+                return True
+            except Exception:
+                if interaction.status == 'answered':
+                    interaction.status = 'pending'
+                    interaction.answer = None
+                raise
+            finally:
+                self.answering.discard(interaction_id)
 
     async def close(self) -> None:
-        if self.closed:
-            return
-        self.closed = True
-        for interaction, future in list(self.pending.values()):
-            if future.done():
-                continue
-            interaction.status = 'cancelled'
-            await self.persist(interaction)
-            self.emit({'type': 'interaction', 'interaction': interaction.payload()})
-            future.cancel()
-        self.pending.clear()
+        async with self.answer_lock:
+            if self.closed:
+                return
+            self.closed = True
+            for interaction, future in list(self.pending.values()):
+                if future.done():
+                    continue
+                interaction.status = 'cancelled'
+                await self.persist(interaction)
+                self.emit({'type': 'interaction', 'interaction': interaction.payload()})
+                future.cancel()
+            self.pending.clear()
