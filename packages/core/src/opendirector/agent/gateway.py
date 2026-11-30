@@ -84,6 +84,21 @@ class ToolGateway:
         return await asyncio.shield(task)
 
     async def execute(self, call_id: str, name: str, arguments: dict[str, JsonValue]) -> ToolResult:
+        if name == 'ask_user':
+            try:
+                if self.closed or self.run.interactions is None:
+                    raise ProjectError('本轮不能等待用户输入。', 409)
+                if not call_id or len(call_id) > 512:
+                    raise ProjectError('工具调用标识或名称无效。')
+                schema = next(item['function']['parameters'] for item in tools() if item['function']['name'] == name)
+                if 'properties' in schema and (set(arguments) - set(schema['properties']) or set(schema.get('required', [])) - set(arguments)):
+                    raise ProjectError('工具参数缺失或包含未定义字段。')
+                return ToolResult(value=await self.run.interactions.ask(call_id, arguments))
+            except (ProjectError, ValueError, KeyError, OSError) as failure:
+                details = {'error': str(failure)}
+                if isinstance(failure, ProjectError):
+                    details['code'] = failure.code
+                return ToolResult(value=details, error=str(failure))
         async with (nullcontext() if _read_only(name, arguments) else self.execution_lock):
             try:
                 if self.closed:
@@ -126,6 +141,8 @@ class ToolGateway:
 
     async def close(self) -> None:
         self.closed = True
+        if self.run.interactions is not None:
+            await self.run.interactions.close()
         for identity, task in self.calls.values():
             name, arguments = json.loads(identity)
             if name == 'query' and isinstance(arguments, dict) and arguments.get('type') in WAITING_QUERIES:

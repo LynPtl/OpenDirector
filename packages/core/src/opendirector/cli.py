@@ -367,6 +367,26 @@ def desktop():
     subprocess.Popen([executable], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+@app.command("ask-user", help="Ask the user for a decision and wait for the answer. Requires an active Agent turn.")
+def ask_user(
+    ctx: typer.Context,
+    question: str = typer.Argument(..., help="Question shown to the user."),
+    option: Annotated[list[str] | None, typer.Option("--option", help="Option as id=label; repeat for each choice.")] = None,
+    allow_free_text: Annotated[bool, typer.Option("--allow-free-text/--no-free-text", help="Allow a typed answer in addition to options.")] = True,
+):
+    parsed = []
+    for value in option or []:
+        identity, separator, label = value.partition("=")
+        if not separator or not identity.strip() or not label.strip():
+            raise typer.BadParameter("Each --option must be id=label.")
+        parsed.append({"id": identity.strip(), "label": label.strip()})
+    if not parsed and not allow_free_text:
+        raise typer.BadParameter("Provide an option or allow free text.")
+    client = ctx.obj
+    client.command = ctx.command_path
+    emit(client.call("ask_user", {"question": question, "options": parsed, "allowFreeText": allow_free_text}))
+
+
 @app.command("serve", help="Start the API and serve the built application.")
 def serve(port: PortOption = 8000, web_port: WebPortOption = 5173, log_level: LogLevel = LogLevel.info,
           video_gateway: VideoGatewayOption = None):

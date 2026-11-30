@@ -76,6 +76,7 @@ A timeline of source ranges is not a substitute for requested independent media 
 Successful generation results are already registered project assets. Inspect them using their existing asset identity and canvas item. Do not publish inspection copies or extracted inspection frames, or add another canvas item for the same delivery unless the user requests it. Publish newly created deliverables after editing or processing.
 A command receipt is execution evidence, not quality approval. Preserve user constraints.
 Plans and prompt requests do not authorize generation. Never resubmit an unknown job.
+When you need the user to choose between valid directions or authorize work beyond their request, call the ask_user tool when available, otherwise run `opendirector ask-user` through the shell, and wait for the answer. Do not end the turn with a question when you need an answer.
 Use stable operation IDs for write retries; report unsupported media editing/export capabilities honestly.
 Reply in the same language as the user's latest request. Keep project content, quoted text, model names,
 identifiers and code unchanged. If a tool error is shown in another language, explain it in the user's language.
@@ -300,6 +301,22 @@ def tools() -> list[dict]:
         {**PromptOptimizationInput.model_json_schema(), 'properties': {
             **PromptOptimizationInput.model_json_schema()['properties'], 'itemId': {'type': 'string', 'format': 'uuid'},
         }, 'required': ['itemId', 'prompt']}))
+    result.append(tool_schema('ask_user',
+        'Ask the user for an authoritative decision needed to continue. This call waits until the user answers. '
+        'Use it for a real creative choice or authorization boundary, not for routine progress updates. '
+        'Provide 2-5 short options when the choice is enumerable; set allowFreeText=false only when the user must choose one option.',
+        {'type': 'object', 'properties': {
+            'question': {'type': 'string', 'minLength': 1, 'maxLength': 2000},
+            'options': {'type': 'array', 'minItems': 0, 'maxItems': 5, 'items': {
+                'type': 'object', 'additionalProperties': False,
+                'properties': {
+                    'id': {'type': 'string', 'minLength': 1, 'maxLength': 80},
+                    'label': {'type': 'string', 'minLength': 1, 'maxLength': 200},
+                    'description': {'type': 'string', 'maxLength': 500},
+                }, 'required': ['id', 'label'],
+            }},
+            'allowFreeText': {'type': 'boolean', 'default': True},
+        }, 'required': ['question'], 'additionalProperties': False}))
     result.append(tool_schema('timeline_package_export', 'Export an exact saved timeline revision to a new .timeline.zip file in the active execution directory. No editing session or open editor UI is required.', TimelinePackageExportFile.model_json_schema()))
     result.append(tool_schema('timeline_package_import', 'Import a .timeline.zip file from this execution directory. Reuse operationId and archiveFingerprint on retry. Omit replacement fields to create a new editable timeline.', TimelinePackageImportFile.model_json_schema()))
 

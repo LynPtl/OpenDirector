@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import JsonValue
 
+from opendirector.agent.interactions import InteractionGate
 from opendirector.domain.agent_runtime import RuntimeId
 from opendirector.infrastructure.local_projects import write_json
 
@@ -27,6 +28,7 @@ class RunContext:
     thinking: str = 'auto'
     runtime_model: str | None = None
     skills: list[dict[str, str]] = field(default_factory=list)
+    interactions: InteractionGate | None = None
 
     def native_session_path(self) -> Path | None:
         if self.conversation_id is None:

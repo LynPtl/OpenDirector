@@ -10,6 +10,7 @@ import "./assistant-panel.css";
 import "./assistant-experience.css";
 import { AttachmentStrip, AttachmentHover } from "./AssistantMedia";
 import { AssistantReply } from "./AssistantReply";
+import { AssistantDecision } from "./AssistantDecision";
 import { AssistantConversations } from "./AssistantConversations";
 import { AgentPicker } from "./AgentPicker";
 import { ModelPicker } from "./AssistantPickers";
@@ -215,14 +216,16 @@ export function AssistantPanel({
       const fresh =
         previous === "streaming" ||
         (previous === undefined &&
-          finishedAt !== undefined &&
-          finishedAt >= watch.openedAt);
+          (outcome === "decision"
+            ? message.interaction?.status === "pending"
+            : finishedAt !== undefined && finishedAt >= watch.openedAt));
       if (!fresh) continue;
       const conversationId = value.conversationId;
+      const identity = message.interaction?.id ?? message.id;
       const key = agentTaskNotificationKey(
         documentId,
         conversationId,
-        message.id,
+        identity,
         outcome,
       );
       if (!watch.ledger.claim(key)) continue;
@@ -246,7 +249,17 @@ export function AssistantPanel({
           onOpen();
           if (latest.current.value.conversationId !== conversationId)
             void chat.changeConversation(conversationId);
-          requestAnimationFrame(() => editor.current?.focus());
+          requestAnimationFrame(() => {
+            const card = document.querySelector<HTMLElement>(
+              `[data-interaction-id="${identity}"]`,
+            );
+            if (card) {
+              card.scrollIntoView({ block: "nearest" });
+              card.querySelector<HTMLButtonElement>("button")?.focus();
+            } else {
+              editor.current?.focus();
+            }
+          });
         },
       });
     }
@@ -536,15 +549,24 @@ export function AssistantPanel({
             )}
             <div className="cw-assistant-message-text">
               {message.role === "assistant" ? (
-                <AssistantReply
-                  message={message}
-                  thinking={chat.thinkingNow}
-                  t={t}
-                  onSuggestion={showSuggestions && message === latestReply ? (text) => {
-                    if (!latest.current.showSuggestions || latest.current.value !== value) return;
-                    editor.current?.replaceText(text);
-                  } : undefined}
-                />
+                <>
+                  <AssistantReply
+                    message={message}
+                    thinking={chat.thinkingNow}
+                    t={t}
+                    onSuggestion={showSuggestions && message === latestReply ? (text) => {
+                      if (!latest.current.showSuggestions || latest.current.value !== value) return;
+                      editor.current?.replaceText(text);
+                    } : undefined}
+                  />
+                  {message.interaction?.status === "pending" && (
+                    <AssistantDecision
+                      interaction={message.interaction}
+                      busy={chat.answeringInteraction === message.interaction.id}
+                      onAnswer={(answer) => void chat.answer(message.interaction!, answer)}
+                    />
+                  )}
+                </>
               ) : message.role === "user" &&
                 (message.content || message.assets?.length) ? (
                 referenceContent(
@@ -586,7 +608,9 @@ export function AssistantPanel({
                   ? chat.thinkingNow
                     ? t("assistant.activity.thinking")
                     : t("assistant.activity.replying")
-                  : t("assistant.reply.empty"))
+                  : message.status === "awaiting_decision"
+                    ? t("assistant.decision.heading")
+                    : t("assistant.reply.empty"))
               )}
             </div>
             {trace && (

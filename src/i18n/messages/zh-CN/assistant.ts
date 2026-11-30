@@ -44,6 +44,10 @@ export const assistant = {
   "assistant.panel.welcomeBody":
     "描述故事，或输入 @ 添加图片、视频、音频与文本参考。",
   "assistant.panel.composer": "聊天输入框",
+  "assistant.decision.aria": "需要你决定",
+  "assistant.decision.heading": "等待你的决定",
+  "assistant.decision.placeholder": "输入回复…",
+  "assistant.decision.submit": "提交",
   "assistant.panel.dropHint": "松开以添加参考素材",
   "assistant.panel.selectFiles": "选择对话参考文件",
   "assistant.panel.loadError": "对话加载失败",
