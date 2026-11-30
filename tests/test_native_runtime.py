@@ -571,6 +571,67 @@ def test_real_opencode_native_skill_and_gateway_write(tmp_path, runtime, resume,
         assert ids[0] == ids[1]
 
 
+@pytest.mark.parametrize("runtime", ["default"])
+def test_real_opencode_ask_user_waits_for_an_authoritative_answer(tmp_path, runtime, monkeypatch, real_opencode_worker):
+    if not real_opencode_worker:
+        return
+    requests = []
+
+    def model(request):
+        payload = json.loads(request.content)
+        count = len(requests) + 1
+        if payload.get('tools'):
+            requests.append(payload)
+        if not payload.get('tools'):
+            call = None
+        elif count == 1:
+            call = {'name': 'bash', 'arguments': json.dumps({
+                'command': "opendirector ask-user 'Which direction?' --option warm=Warm --option cool=Cool",
+                'description': 'Ask the user for a direction'})}
+        else:
+            content = json.dumps(payload['messages'])
+            assert 'warm' in content
+            assert 'Which direction?' in content
+            call = None
+        delta = {'tool_calls': [{'index': 0, 'id': f'call-{count}', 'type': 'function', 'function': call}]} if call else {'content': 'Chose warm.'}
+        chunk = {'id': f'completion-{count}', 'object': 'chat.completion.chunk', 'created': 1, 'model': 'test-model',
+            'choices': [{'index': 0, 'delta': delta, 'finish_reason': None}]}
+        finish = {**chunk, 'choices': [{'index': 0, 'delta': {}, 'finish_reason': 'tool_calls' if call else 'stop'}]}
+        return httpx.Response(200, headers={'content-type': 'text/event-stream'},
+            content=('data: ' + json.dumps(chunk) + '\n\ndata: ' + json.dumps(finish) + '\n\ndata: [DONE]\n\n').encode())
+
+    local = LocalProjects(tmp_path)
+    config = ModelConfigs(tmp_path).save('agent', 'http://test.invalid/v1', 'test-model', 'server-only-key')
+    provider = ChatCompletions(httpx.MockTransport(model))
+    with TestClient(create_app(local, chat_provider=provider), headers={
+            'X-OpenDirector-Request': '1', 'X-OpenDirector-Session': str(uuid4())}) as client:
+        path = project(client)
+        turn = {'id': str(uuid4()), 'modelId': config['id'], 'runtime': runtime,
+                'text': 'Ask me which direction to take.'}
+        with ThreadPoolExecutor() as pool:
+            pending = pool.submit(client.post, path + '/assistant/turns', json=turn)
+            deadline = time.monotonic() + 40
+            interaction = None
+            while time.monotonic() < deadline:
+                saved = client.get(path + '/assistant').json()
+                message = saved['messages'][-1] if saved['messages'] else {}
+                interaction = message.get('interaction')
+                if message.get('status') == 'awaiting_decision' and interaction:
+                    break
+                time.sleep(.05)
+            assert interaction and interaction['status'] == 'pending', message
+            answered = client.post(path + f"/assistant/interactions/{interaction['id']}/answer",
+                json={'optionId': 'warm'})
+            assert answered.status_code == 200, answered.text
+            response = pending.result()
+        events = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith('data: ')]
+        assert events[-1]['error'] is None, events
+        assert events[-1]['conversation']['messages'][-1]['text'] == 'Chose warm.'
+        assert len(requests) == 2
+        assert 'warm' in json.dumps(requests[-1]['messages'])
+        assert client.get(path + '/assistant').json()['messages'][-1]['status'] == 'complete'
+
+
 @pytest.mark.skipif(os.name != 'nt' or os.environ.get('OPENDIRECTOR_REAL_WINDOWS_PIPELINE') != '1',
     reason='Set OPENDIRECTOR_REAL_WINDOWS_PIPELINE=1 to qualify OpenCode on Windows PowerShell 5.1')
 @pytest.mark.parametrize('runtime', ['default', 'opencode'])

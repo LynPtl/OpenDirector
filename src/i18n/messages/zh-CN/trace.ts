@@ -52,6 +52,7 @@ export const trace = {
   "trace.turns.nav": "轮次",
   "trace.turns.empty": "该对话还没有已执行的轮次。",
   "trace.turn.number": "第 {number} 轮",
+  "trace.turn.status.awaiting": "等待决定",
   "trace.turn.status.streaming": "运行中",
   "trace.turn.status.complete": "已完成",
   "trace.turn.status.stopped": "已停止",

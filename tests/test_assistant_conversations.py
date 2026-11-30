@@ -942,3 +942,52 @@ def test_background_turn_keeps_write_session_and_checks_revisions(assistant, mon
     with store.transaction() as db:
         assert db.execute('SELECT 1 FROM sessions WHERE id=?',
                           (store.agent_session_key(run_session),)).fetchone() is None
+
+
+def test_authoritative_interaction_persists_and_resumes_the_turn(assistant, monkeypatch):
+    client, path, _ = assistant
+    started = threading.Event()
+    async def stream(self, run):
+        started.set()
+        yield {'type': 'delta', 'text': 'Need a direction.'}
+        answer = await run.interactions.ask('call-choice', {
+            'question': 'Which direction?',
+            'options': [{'id': 'warm', 'label': 'Warm'}, {'id': 'cool', 'label': 'Cool'}],
+            'allowFreeText': False,
+        })
+        yield {'type': 'delta', 'text': f" Chose {answer['optionId']}."}
+    monkeypatch.setattr(agent.AgentRuntimes, 'stream', stream)
+    cid = client.get(path).json()['conversationId']
+    with ThreadPoolExecutor() as pool:
+        pending = pool.submit(send, client, path, cid, 'Choose')
+        assert started.wait(5)
+        for _ in range(200):
+            saved = client.get(path)
+            message = saved.json()['messages'][-1]
+            if message.get('status') == 'awaiting_decision':
+                break
+            time.sleep(0.01)
+        assert message['status'] == 'awaiting_decision'
+        interaction = message['interaction']
+        assert interaction['status'] == 'pending'
+        assert interaction['question'] == 'Which direction?'
+        assert [option['id'] for option in interaction['options']] == ['warm', 'cool']
+        # The waiting turn released its write lease, so another user session can
+        # open the project and answer without waiting for the Agent process.
+        user_session = str(uuid4())
+        base = path.removesuffix('/assistant')
+        original_session = client.headers['x-opendirector-session']
+        assert client.delete(f'/api/creation/sessions/{original_session}').status_code == 200
+        opened = client.post(base + '/open', headers={'X-OpenDirector-Session': user_session})
+        assert opened.status_code == 200, opened.text
+        answered = client.post(path + f"/interactions/{interaction['id']}/answer",
+            headers={'X-OpenDirector-Session': user_session}, json={'optionId': 'cool'})
+        assert answered.status_code == 200, answered.text
+        assert client.post(path + f"/interactions/{interaction['id']}/answer",
+            headers={'X-OpenDirector-Session': user_session},
+            json={'optionId': 'warm'}).status_code == 409
+        result = frames(pending.result())
+    assert result[-1]['error'] is None
+    assert result[-1]['conversation']['messages'][-1]['text'] == 'Need a direction. Chose cool.'
+    # A later read must not resurrect the answered interaction as pending.
+    assert client.get(path).json()['messages'][-1].get('interaction', {}).get('status') != 'pending'

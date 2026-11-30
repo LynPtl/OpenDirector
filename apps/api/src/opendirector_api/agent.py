@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from opendirector.agent.catalog import model_choices
 from opendirector.agent.context import RunContext, RuntimeId
+from opendirector.agent.interactions import Interaction, InteractionGate
 from opendirector.agent.citations import referenced_sources, with_trace_sources
 from opendirector.agent.runtime import AgentRuntimes, runtime_available, configured_runtimes, runtime_spec, runtime_catalog, runtime_status
 from opendirector.agent.skills import skills
@@ -58,6 +59,12 @@ class Draft(BaseModel):
     builtinModelThinking: dict[str, Literal['auto', 'low', 'medium', 'high']] = Field(default_factory=dict)
     modelSelections: dict[str, str | None] = Field(default_factory=dict)
     skills: list[str] = Field(default_factory=list, max_length=1)
+
+
+class InteractionAnswer(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    text: str = Field(default='', max_length=2000)
+    optionId: str | None = Field(default=None, max_length=80)
 
 
 class Turn(BaseModel):
@@ -254,6 +261,68 @@ class Conversations:
                         self._started[reply_id] = _monotonic()
             result = public_conversation(value)
         return with_trace_sources(result, directory)
+
+    def set_interaction(self, project_id: UUID, interaction: Interaction, *, text: str = '') -> None:
+        """Persist one turn's authoritative interaction state.
+
+        The message keeps its partial text so a reload shows the question with
+        the context that produced it. Only this turn's assistant record changes.
+        """
+        with self.projects.local.transaction() as db:
+            self.projects._recover()
+            directory, _ = self.projects._find(db, project_id)
+            folder = child(directory, 'agent-runs')
+            folder.mkdir(exist_ok=True)
+            file = child(folder, 'conversation.json')
+            value = read_json(file) if file.exists() else {'messages': [], **Draft().model_dump()}
+            target = next((message for message in value['messages']
+                           if message.get('id') == interaction.messageId), None)
+            if target is None:
+                raise ProjectError('对话中没有对应这一轮的回复。', 409)
+            target['interaction'] = interaction.payload()
+            if interaction.status == 'pending':
+                target['status'] = 'awaiting_decision'
+            elif interaction.status == 'answered':
+                target['status'] = 'streaming'
+            if text:
+                target['text'] = text
+            durable_json(file, value)
+
+    def reacquire_agent_session(self, project_id: UUID, session: str) -> None:
+        """Re-take the Agent write lease after a user decision paused the turn."""
+        with self.projects.local.transaction() as db:
+            self.projects._recover()
+            directory, _ = self.projects._find(db, project_id)
+            self.projects.local.start_agent_session(db, project_id, directory, session)
+
+    def interrupt_stale(self, project_id: UUID) -> dict:
+        """A restarted server has no live run, so an open wait is interrupted.
+
+        This is a read-repair on conversation load: it prevents the UI from
+        offering an answer that no process can receive.
+        """
+        with self.projects.local.transaction() as db:
+            self.projects._recover()
+            directory, _ = self.projects._find(db, project_id)
+            file = child(child(directory, 'agent-runs'), 'conversation.json')
+            if not file.exists():
+                value = {'messages': [], **Draft().model_dump()}
+                value['conversationId'] = str(uuid5(project_id, 'assistant'))
+                return with_trace_sources(public_conversation(value), directory)
+            value = read_json(file)
+            changed = False
+            for message in value.get('messages', []):
+                if message.get('status') not in {'streaming', 'awaiting_decision'}:
+                    continue
+                message['status'] = 'interrupted'
+                interaction = message.get('interaction')
+                if isinstance(interaction, dict) and interaction.get('status') == 'pending':
+                    interaction['status'] = 'cancelled'
+                changed = True
+            if changed:
+                durable_json(file, value)
+            value['conversationId'] = value.get('conversationId') or str(uuid5(project_id, 'assistant'))
+            return with_trace_sources(public_conversation(value), directory)
 
     def queue(self, project_id: UUID, session: str, message: dict, conversation_id: UUID | None = None) -> dict:
         """Store a supplementary message that runs after the active turn.
@@ -513,6 +582,7 @@ class Chain:
     task: asyncio.Task | None = None
     stopped: bool = False
     last: dict | None = None
+    interactions: InteractionGate | None = None
 
 
 def agent_routes(projects, generation, configs, provider=None, *, active=None) -> APIRouter:
@@ -603,9 +673,11 @@ def agent_routes(projects, generation, configs, provider=None, *, active=None) -
     async def conversation(project_id: UUID):
         value = await asyncio.to_thread(conversations.update, project_id)
         running = active.get(project_id)
-        # A streaming message without a chain was interrupted (for example by a
-        # restart); with one, the client can attach to the turn it is running.
-        if running is not None:
+        # A streaming or awaiting message without a chain was interrupted (for
+        # example by a restart); with one, the client can attach to the turn.
+        if running is None:
+            value = await asyncio.to_thread(conversations.interrupt_stale, project_id)
+        else:
             value = {**value, 'activeTurnId': str(running.turn)}
         return value
 
@@ -768,6 +840,10 @@ def agent_routes(projects, generation, configs, provider=None, *, active=None) -
         timing: dict = {}
         turn_started = time.monotonic()
         renewal: asyncio.Task | None = None
+        gate: InteractionGate | None = None
+
+        async def persist_interaction(interaction: Interaction) -> None:
+            await asyncio.to_thread(conversations.set_interaction, project_id, interaction, text=text)
 
         async def renew_session() -> None:
             """Keep the project writable while a turn outlives the lease it started under."""
@@ -779,9 +855,30 @@ def agent_routes(projects, generation, configs, provider=None, *, active=None) -
                 except Exception:
                     logger.exception(f'agent.session.renew.failed project_id={project_id}')
 
+        async def pause_for_user() -> None:
+            """A waiting decision must not hold the project against the user."""
+            nonlocal renewal
+            if renewal is not None:
+                renewal.cancel()
+                with suppress(asyncio.CancelledError):
+                    await renewal
+                renewal = None
+            await asyncio.to_thread(projects.local.release_agent_session, run_session)
+
+        async def resume_after_user() -> None:
+            """Re-take the lease only after a valid answer is ready to continue."""
+            nonlocal renewal
+            await asyncio.to_thread(conversations.reacquire_agent_session, project_id, run_session)
+            if renewal is None:
+                renewal = asyncio.create_task(renew_session())
+
         try:
             saved = plan['start']
             chain.conversation_id = UUID(saved['conversationId'])
+            gate = InteractionGate(turn_id=turn_id, conversation_id=chain.conversation_id,
+                persist=persist_interaction, emit=chain.events.put,
+                wait=pause_for_user, resume=resume_after_user)
+            chain.interactions = gate
             chain.events.put({'type': 'start', 'conversation': saved})
             renewal = asyncio.create_task(renew_session())
             previous_sources = {source['id']: source for reply in saved['messages'][:-2]
@@ -809,7 +906,8 @@ def agent_routes(projects, generation, configs, provider=None, *, active=None) -
                 session=run_session, directory=plan['directory'], config=plan['config'], messages=context,
                 selected_skills=message.get('skills') or [], thinking=plan['thinking'],
                 model_selections=plan['model_selections'], runtime_model=message.get('runtimeModel'),
-                skills=plan['available'], conversation_id=chain.conversation_id, edited_documents=edited_documents)
+                skills=plan['available'], conversation_id=chain.conversation_id,
+                edited_documents=edited_documents, interactions=gate)
             async with aclosing(runtimes.stream(run)) as stream:
                 async for event in stream:
                     if event['type'] == 'delta':
@@ -856,6 +954,8 @@ def agent_routes(projects, generation, configs, provider=None, *, active=None) -
                     status=500, code='operation_rejected')
             logger.exception(f'agent.turn.failed project_id={project_id} turn_id={turn_id}')
         finally:
+            if gate is not None:
+                await gate.close()
             for activity in activities:
                 if activity['status'] == 'running':
                     activity['status'] = 'interrupted'
@@ -908,10 +1008,17 @@ def agent_routes(projects, generation, configs, provider=None, *, active=None) -
                     break
                 next_session = str(uuid4())
                 async with admission.setdefault(project_id, asyncio.Lock()):
-                    # The queue was admitted by the browser. Authorize its
-                    # successor under the still-live project lease of this turn.
-                    dispatched = None if chain.stopped else await asyncio.to_thread(
-                        conversations.dispatch, project_id, run_session, next_session)
+                    try:
+                        dispatched = None if chain.stopped else await asyncio.to_thread(
+                            conversations.dispatch, project_id, run_session, next_session)
+                    except ProjectError as failure:
+                        # The user closed the tab while this turn waited. No
+                        # later message can be admitted through that session;
+                        # keep the finished turn readable and cancel the queue.
+                        if failure.code != 'session_expired':
+                            raise
+                        await asyncio.to_thread(conversations.cancel_queued, project_id, None)
+                        break
                     if dispatched is None:
                         # Keep admission closed until the empty chain releases
                         # its lease and synchronously leaves the active slot.
@@ -965,6 +1072,17 @@ def agent_routes(projects, generation, configs, provider=None, *, active=None) -
             'error': localized_error_for_language(accept_language, chinese=str(failure),
                 status=failure.status, code=failure.code)})
         return StreamingResponse(events.follow(), media_type='text/event-stream')
+
+    @router.post('/interactions/{interaction_id}/answer')
+    async def answer_interaction(project_id: UUID, interaction_id: str, value: InteractionAnswer,
+                                 x_opendirector_session: UUID = Header()):
+        await asyncio.to_thread(conversations.path, project_id, str(x_opendirector_session))
+        chain = active.get(project_id)
+        if chain is None or chain.interactions is None:
+            raise ProjectError('该询问已回答、取消或不存在。', 409)
+        if not await chain.interactions.answer(interaction_id, value.model_dump(exclude_none=True)):
+            raise ProjectError('该询问已回答、取消或不存在。', 409)
+        return {'ok': True, 'interactionId': interaction_id}
 
     @router.post('/turns/{turn_id}/stop')
     async def stop(project_id: UUID, turn_id: UUID, x_opendirector_session: UUID = Header()):

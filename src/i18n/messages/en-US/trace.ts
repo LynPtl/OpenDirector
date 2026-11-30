@@ -52,6 +52,7 @@ export const trace = {
   "trace.turns.nav": "Turns",
   "trace.turns.empty": "This conversation has no executed turns.",
   "trace.turn.number": "Turn {number}",
+  "trace.turn.status.awaiting": "Awaiting decision",
   "trace.turn.status.streaming": "Running",
   "trace.turn.status.complete": "Completed",
   "trace.turn.status.stopped": "Stopped",

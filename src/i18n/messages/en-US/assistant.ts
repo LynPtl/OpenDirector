@@ -45,6 +45,10 @@ export const assistant = {
   "assistant.panel.welcomeBody":
     "Describe a story, or type @ to add image, video, audio and text references.",
   "assistant.panel.composer": "Chat input",
+  "assistant.decision.aria": "Decision needed",
+  "assistant.decision.heading": "Waiting for your decision",
+  "assistant.decision.placeholder": "Type a reply…",
+  "assistant.decision.submit": "Send",
   "assistant.panel.dropHint": "Release to add reference material",
   "assistant.panel.selectFiles": "Choose conversation reference files",
   "assistant.panel.loadError": "Conversation failed to load",

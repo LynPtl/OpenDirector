@@ -16,7 +16,9 @@ import {
   type RuntimeInfo,
   streamChat,
   stopChat,
+  answerInteraction as apiAnswerInteraction,
   type ChatAsset,
+  type ChatInteraction,
   type Conversation,
   type ModelSelections,
   conversationIsEmpty,
@@ -87,6 +89,7 @@ export function useAssistantChat(
   const [sending, setSending] = useState(false);
   const [started, setStarted] = useState(false);
   const [stopping, setStopping] = useState(false);
+  const [answeringInteraction, setAnsweringInteraction] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [thinkingNow, setThinkingNow] = useState(false);
   const [threads, setThreads] = useState<ConversationSummary[]>([]);
@@ -538,6 +541,7 @@ export function useAssistantChat(
                 message.status === "streaming"
                   ? {
                       ...message,
+                      serverId: message.id,
                       id: assistantId,
                     }
                   : message,
@@ -570,6 +574,26 @@ export function useAssistantChat(
               messages: previous.messages.map((message) => message.id === assistantId
                 ? { ...message, plan: event.entries } : message),
             }));
+          } else if (event.type === "interaction") {
+            setValue((previous) => ({
+              ...previous,
+              messages: previous.messages.map((message) =>
+                message.id === event.interaction.messageId ||
+                message.serverId === event.interaction.messageId
+                  ? {
+                      ...message,
+                      interaction: event.interaction,
+                      status:
+                        event.interaction.status === "pending"
+                          ? "awaiting_decision"
+                          : event.interaction.status === "answered"
+                            ? "streaming"
+                            : "interrupted",
+                    }
+                  : message,
+              ),
+            }));
+            onEnd.current();
           } else if (event.type === "tool") {
             setThinkingNow(false);
             const { type, ...tool } = event;
@@ -651,6 +675,37 @@ export function useAssistantChat(
       }
     }
   };
+  const answer = async (
+    interaction: ChatInteraction,
+    value: { text?: string; optionId?: string },
+  ) => {
+    if (!canWrite.current || answeringInteraction || interaction.status !== "pending")
+      return false;
+    setAnsweringInteraction(interaction.id);
+    setError("");
+    try {
+      await apiAnswerInteraction(projectId, interaction.id, value);
+      setValue((previous) => ({
+        ...previous,
+        messages: previous.messages.map((message) =>
+          message.interaction?.id === interaction.id
+            ? {
+                ...message,
+                interaction: { ...interaction, status: "answered", answer: value },
+                status: "streaming",
+              }
+            : message,
+        ),
+      }));
+      return true;
+    } catch (reason) {
+      if (alive.current)
+        setError(displayError(errorMessage(reason)));
+      return false;
+    } finally {
+      if (alive.current) setAnsweringInteraction(null);
+    }
+  };
   const stop = async () => {
     if (!canWrite.current || !turnId.current || stopping) return;
     setStopping(true);
@@ -693,6 +748,8 @@ export function useAssistantChat(
     sending,
     started,
     stopping,
+    answeringInteraction,
+    answer,
     thinkingNow,
     threads,
     threadsLoading,

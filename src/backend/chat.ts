@@ -63,6 +63,20 @@ export interface ChatSource {
   url: string;
   title: string;
 }
+export interface ChatInteraction {
+  id: string;
+  turnId: string;
+  messageId: string;
+  conversationId: string | null;
+  kind: "decision";
+  question: string;
+  options: { id: string; label: string; description?: string }[];
+  allowFreeText: boolean;
+  status: "pending" | "answered" | "cancelled";
+  answer?: { text?: string; optionId?: string };
+  createdAt: string;
+}
+
 export interface ChatMessage {
   publishedTimelines?: {
     projectId: string;
@@ -79,10 +93,12 @@ export interface ChatMessage {
   runtime?: AgentRuntime;
   tools?: ChatTool[];
   id: string;
+  /** Server-side id while a live start event has a client-only render id. */
+  serverId?: string;
   role: "user" | "assistant";
   text: string;
   content?: ReferenceContent | null;
-  status: "complete" | "streaming" | "stopped" | "interrupted";
+  status: "complete" | "streaming" | "awaiting_decision" | "stopped" | "interrupted";
   assets?: ChatAsset[];
   model?: string | null;
   modelIsCliDefault?: boolean;
@@ -92,6 +108,7 @@ export interface ChatMessage {
   startedAt?: string | null;
   finishedAt?: string | null;
   durationMs?: number | null;
+  interaction?: ChatInteraction | null;
 }
 
 export type Thinking = "auto" | "low" | "medium" | "high";
@@ -157,6 +174,7 @@ export type ChatEvent =
   | { type: "thinking" }
   | { type: "plan"; entries: ChatPlanEntry[] }
   | ({ type: "tool" } & ChatTool)
+  | { type: "interaction"; interaction: ChatInteraction }
   | { type: "delta"; text: string }
   | { type: "sources"; sources: ChatSource[] }
   | { type: "end"; conversation: Conversation | null; error: string | null };
@@ -239,6 +257,12 @@ export const chatSkills = (id: string, signal?: AbortSignal) =>
   request<ChatSkill[]>(path(id) + "/skills", { signal });
 export const stopChat = (id: string, turn: string) =>
   request(path(id) + `/turns/${turn}/stop`, json("POST", {}));
+export const answerInteraction = (
+  id: string,
+  interaction: string,
+  value: { text?: string; optionId?: string },
+) =>
+  request(path(id) + `/interactions/${interaction}/answer`, json("POST", value));
 export async function streamChat(
   id: string,
   value: ChatRequest,

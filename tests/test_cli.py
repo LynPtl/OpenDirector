@@ -658,3 +658,26 @@ def test_capabilities_names_commands_that_have_no_command_model(help_color):
     detailed = json.loads(CliRunner().invoke(cli.app, ["capabilities"]).output)["commands"]
     assert "--asset-id" not in [option.split()[-1] for entry in detailed for option in entry.get("options", ())]
     assert "--object-id" in [option for entry in detailed for option in entry.get("options", ())]
+
+
+def test_ask_user_cli_sends_the_authoritative_question(monkeypatch):
+    from types import SimpleNamespace
+    calls, emitted = [], []
+    class Fake:
+        command = ""
+        def call(self, name, arguments):
+            calls.append((name, arguments))
+            return {"ok": True}
+    monkeypatch.setattr(cli, "emit", emitted.append)
+    ctx = SimpleNamespace(obj=Fake(), command_path="opendirector ask-user")
+    cli.ask_user(ctx, "Which direction?", ["warm=Warm", "cool=Cool"], True)
+    assert calls == [("ask_user", {
+        "question": "Which direction?",
+        "options": [{"id": "warm", "label": "Warm"}, {"id": "cool", "label": "Cool"}],
+        "allowFreeText": True,
+    })]
+    assert emitted == [{"ok": True}]
+    with pytest.raises(typer.BadParameter):
+        cli.ask_user(ctx, "Pick", ["missing-label"], True)
+    with pytest.raises(typer.BadParameter):
+        cli.ask_user(ctx, "Pick", [], False)

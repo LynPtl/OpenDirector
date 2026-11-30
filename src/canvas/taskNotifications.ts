@@ -87,19 +87,16 @@ export class TaskNotificationLedger {
   }
 }
 
-/** A final reply that ends with a question is the visible waiting decision. */
-export function asksForDecision(text: string): boolean {
-  const paragraph = text.trim().split(/\n\s*\n/).at(-1) ?? "";
-  const tail = paragraph.replace(/[\s*_`~#>|)\\]+$/g, "");
-  return /[?？]$/.test(tail);
-}
-
 export function agentTaskOutcome(
-  message: Pick<ChatMessage, "role" | "status" | "text">,
+  message: Pick<ChatMessage, "role" | "status" | "text" | "interaction">,
 ): TaskOutcome | null {
   if (message.role !== "assistant") return null;
-  if (message.status === "complete")
-    return asksForDecision(message.text) ? "decision" : "completed";
+  if (
+    message.status === "awaiting_decision" &&
+    message.interaction?.status === "pending"
+  )
+    return "decision";
+  if (message.status === "complete") return "completed";
   if (message.status === "interrupted") return "failed";
   return null;
 }
@@ -132,8 +129,8 @@ export function canvasTaskNotificationKey(
 export function agentTaskNotificationKey(
   projectId: string,
   conversationId: string | undefined,
-  messageId: string,
+  identity: string,
   outcome: TaskOutcome,
 ): string {
-  return `agent:${projectId}:${conversationId ?? ""}:${messageId}:${outcome}`;
+  return `agent:${projectId}:${conversationId ?? ""}:${identity}:${outcome}`;
 }
