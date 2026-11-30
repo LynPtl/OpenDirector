@@ -87,6 +87,34 @@ async def test_closing_a_turn_cancels_an_unanswered_interaction(tmp_path):
 
 
 @pytest.mark.anyio
+async def test_concurrent_answers_claim_the_question_once():
+    persisted, events, resumes = [], [], []
+    entered, release = asyncio.Event(), asyncio.Event()
+    async def persist(interaction):
+        persisted.append(interaction.payload())
+    async def resume():
+        resumes.append('resume')
+        entered.set()
+        await release.wait()
+    gate = InteractionGate(turn_id=uuid4(), conversation_id=None, persist=persist,
+        emit=events.append, resume=resume)
+    task = asyncio.create_task(gate.ask('call-1', {'question': 'Continue?'}))
+    while not events:
+        await asyncio.sleep(0)
+    interaction_id = next(iter(gate.pending))
+    first = asyncio.create_task(gate.answer(interaction_id, {'text': 'first'}))
+    await entered.wait()
+    second = asyncio.create_task(gate.answer(interaction_id, {'text': 'second'}))
+    assert await asyncio.wait_for(second, 0.2) is False
+    release.set()
+    assert await first is True
+    assert (await task)['text'] == 'first'
+    assert resumes == ['resume']
+    assert [item['status'] for item in persisted] == ['pending', 'answered']
+    assert [event['interaction']['status'] for event in events] == ['pending', 'answered']
+
+
+@pytest.mark.anyio
 async def test_a_pending_interaction_releases_and_reacquires_the_turn_lease(tmp_path):
     persisted, steps = [], []
     async def persist(interaction):
