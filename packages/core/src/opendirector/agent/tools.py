@@ -97,7 +97,7 @@ SUGGESTED_REPLIES = (
 
 
 def runtime_instructions(runtime: str) -> str:
-    if runtime == 'pi':
+    if runtime in {'pi', 'omp'}:
         return SYSTEM + (
             'For local visual inspection, use the native read tool on image files. '
             'Extract video frames into the execution directory with FFmpeg before reading them. '

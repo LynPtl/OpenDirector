@@ -99,6 +99,17 @@ test("DeepSeek Harness selection and native model survive refresh", () => {
 });
 
 
+test("OMP selection and native model survive refresh", () => {
+  const local = storage();
+  const value: Conversation = {...draft(), runtime: "omp", runtimeModel: "deepseek/deepseek-flash",
+    harnessModels: {omp: "deepseek/deepseek-flash", codex: "gpt-model"}};
+  rememberAgentSelection("project", value, local);
+  const restored = restoreAgentSelection("project", draft(), local);
+  assert.equal(restored.runtime, "omp");
+  assert.equal(restored.runtimeModel, "deepseek/deepseek-flash");
+  assert.deepEqual(restored.harnessModels, value.harnessModels);
+});
+
 test("bundled model effort stays per model across refresh and preserves external harness settings", () => {
   const local = storage();
   const value: Conversation = { ...draft(), runtime: "default", thinking: "high",
@@ -108,6 +119,6 @@ test("bundled model effort stays per model across refresh and preserves external
   assert.equal(builtinThinking(restored, "first"), "low");
   assert.equal(builtinThinking(restored, "second"), "high");
   assert.equal(builtinThinking(restored, "new"), "auto");
-  for (const runtime of ["opencode", "deepseek", "claude", "codex", "jiuwenswarm"] as const)
+  for (const runtime of ["opencode", "deepseek", "claude", "codex", "jiuwenswarm", "omp"] as const)
     assert.equal(builtinThinking({ ...restored, runtime, thinking: "medium" }, "second"), "medium");
 });

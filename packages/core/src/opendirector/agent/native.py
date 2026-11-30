@@ -13,7 +13,7 @@ from urllib.request import getproxies
 from uuid import UUID
 
 from opendirector.agent.model_gateway import ModelGateway
-from opendirector.agent import cli_transport, deepseek, pi, windows_powershell
+from opendirector.agent import cli_transport, deepseek, omp, pi, windows_powershell
 from opendirector.agent.cli_discovery import cli_executable
 from opendirector.agent.context import RunContext
 from opendirector.agent.citations import search_sources
@@ -128,6 +128,10 @@ def command(runtime: str, work: Path, socket: str, token: str, model: str | None
         args = pi.command(binary, session_dir=work.parent.parent / 'pi-sessions' / 'native',
                           system=runtime_instructions(runtime), model=model)
         return args, env
+    if runtime == 'omp':
+        args = omp.command(binary, session_dir=work.parent.parent / 'omp-sessions' / 'native',
+                           system=runtime_instructions(runtime), model=model)
+        return args, env
     if runtime == 'codex':
         settings = ['features.shell_tool=true', 'features.apply_patch_freeform=false', 'web_search="disabled"',
             'sandbox_workspace_write.network_access=true',
@@ -203,7 +207,7 @@ class NativeRuntime:
         token = secrets.token_urlsafe(32)
         process = pump = stderr_task = None
         with TemporaryDirectory(prefix='od-agent-', dir=None if os.name == 'nt' else '/tmp') as temporary:
-            reuse_workspace = session_directory is not None and runtime in {'codex', 'claude', 'deepseek', 'pi'}
+            reuse_workspace = session_directory is not None and runtime in {'codex', 'claude', 'deepseek', 'pi', 'omp'}
             work = session_directory if reuse_workspace else (directory / 'agent-runs' / str(turn_id) / 'work').resolve()
             work.mkdir(parents=True, exist_ok=reuse_workspace)
             gateway.execution_directory = work
@@ -255,13 +259,15 @@ class NativeRuntime:
                     args += ['-c', f'model_reasoning_effort={json.dumps(thinking)}']
                 elif thinking != 'auto' and runtime == 'claude':
                     args += ['--effort', thinking]
-                elif thinking != 'auto' and runtime == 'pi':
+                elif thinking != 'auto' and runtime in {'pi', 'omp'}:
                     args += ['--thinking', thinking]
                 if session_id and runtime != 'deepseek':
                     if runtime == 'codex':
                         args += ['resume', session_id, '-']
                     elif runtime == 'pi':
                         args += ['--session-id', session_id]
+                    elif runtime == 'omp':
+                        args += ['--resume', session_id]
                     else:
                         args += ['--session' if runtime == 'opencode' else '--resume', session_id]
                 execution_context = (f'Execution directory: {work}\nNative session directory: {native_work}\n'
@@ -281,7 +287,7 @@ class NativeRuntime:
                         prompt = f'/opendirector:{name}\n' + prompt
                     elif runtime == 'deepseek':
                         skill_instruction = f'Use the native skill tool to load {name} from {work / ".agents/skills"} before proceeding.'
-                    elif runtime == 'pi':
+                    elif runtime in {'pi', 'omp'}:
                         prompt = f'Read and follow {work / ".agents/skills" / name / "SKILL.md"} before proceeding.\n' + prompt
                     else:
                         prompt = f'Use the native skill tool to load {name} before proceeding.\n' + prompt
@@ -336,7 +342,7 @@ class NativeRuntime:
                                     reported_session = raw.get('sessionID') or reported_session
                                 elif runtime == 'claude':
                                     reported_session = raw.get('session_id') or reported_session
-                                elif runtime == 'pi' and raw['type'] == 'session':
+                                elif runtime in {'pi', 'omp'} and raw['type'] == 'session':
                                     reported_session = raw.get('id') or reported_session
                                 if (previous_session and reported_session != previous_session
                                         or session_id and reported_session and reported_session != session_id):
@@ -366,7 +372,7 @@ class NativeRuntime:
                         trace.flush()
                         if 'native' in event:
                             for item in (deepseek.events(event['native'], native_calls) if runtime == 'deepseek'
-                                    else pi.events(event['native'], pi_state) if runtime == 'pi'
+                                    else pi.events(event['native'], pi_state) if runtime in {'pi', 'omp'}
                                     else text_events(runtime, event['native'])):
                                 yield item
                         else:

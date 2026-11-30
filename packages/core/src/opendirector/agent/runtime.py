@@ -10,6 +10,7 @@ from opendirector.agent.context import AgentEvent, RunContext, RuntimeId
 from opendirector.agent.gateway import ToolGateway
 import opendirector.agent.native as native
 import opendirector.agent.jiuwenswarm as jiuwenswarm
+import opendirector.agent.omp as omp
 from opendirector.agent.tools import AgentTools
 from opendirector.agent.process import terminate
 from opendirector.domain.projects import ProjectError
@@ -34,6 +35,7 @@ RUNTIMES = {
     'codex': RuntimeSpec(id='codex', label='Codex', group='harness', modelSource='cli', modelOverride=True, engine='codex'),
     'claude': RuntimeSpec(id='claude', label='Claude Code', group='harness', modelSource='cli', modelOverride=True, engine='claude'),
     'pi': RuntimeSpec(id='pi', label='Pi', group='harness', modelSource='cli', modelOverride=True, engine='pi'),
+    'omp': RuntimeSpec(id='omp', label='OMP', group='harness', modelSource='cli', modelOverride=True, engine='omp'),
 }
 
 
@@ -88,6 +90,8 @@ async def runtime_readiness(engine: str) -> str:
             return 'unknown'
     if engine == 'jiuwenswarm':
         return await jiuwenswarm.readiness(executable)
+    if engine == 'omp':
+        return await omp.readiness(executable)
     if engine == 'pi':
         from opendirector.agent.pi import readiness
         return await readiness(executable)
