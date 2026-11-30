@@ -55,6 +55,23 @@ try {
     await page.evaluate(() => new Promise((resolve) =>
       requestAnimationFrame(() => requestAnimationFrame(resolve))));
   };
+  await page.evaluate(() => {
+    window.__decisionNotifications = 0;
+    const seen = new WeakSet();
+    const scan = () => {
+      for (const toast of document.querySelectorAll(".cw-toast")) {
+        if (seen.has(toast) || !toast.textContent.includes("决定")) continue;
+        seen.add(toast);
+        window.__decisionNotifications += 1;
+      }
+    };
+    new MutationObserver(scan).observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+    scan();
+  });
   const editor = panel.getByRole("textbox", { name: "消息内容", exact: true });
   await editor.fill("权威决策验收");
   await panel.getByRole("button", { name: "发送消息", exact: true }).click();
@@ -62,7 +79,8 @@ try {
   await decisionToasts.last().waitFor();
   const card = panel.locator(".cw-assistant-decision");
   await card.waitFor();
-  const initialToasts = await decisionToasts.count();
+  assert.equal(await page.evaluate(() => window.__decisionNotifications), 1,
+    "the pending decision must emit exactly one notification");
 
   await waitMode("canvas");
   assert.equal(await workspace.getAttribute("data-workspace-mode"), "canvas");
@@ -71,8 +89,8 @@ try {
   await waitMode("agent");
   assert.equal(await workspace.getAttribute("data-workspace-mode"), "agent");
   assert.equal(await card.isVisible(), true, "decision card must survive returning to Agent mode");
-  assert.ok(await decisionToasts.count() <= initialToasts,
-    "mode changes must not duplicate the decision notification");
+  assert.equal(await page.evaluate(() => window.__decisionNotifications), 1,
+    "mode changes must not emit another decision notification");
 
   await card.getByRole("button", { name: "暖色", exact: true }).click();
   await card.waitFor({ state: "detached" });
@@ -83,7 +101,7 @@ try {
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({
     passed: true, projectId,
-    checks: ["pending card survives Agent -> Canvas -> Agent", "toast count unchanged",
+    checks: ["pending card survives Agent -> Canvas -> Agent", "notification emitted exactly once",
       "answer resumes and completes"],
   }));
 } finally {
