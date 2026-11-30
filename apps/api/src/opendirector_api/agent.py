@@ -676,7 +676,13 @@ def agent_routes(projects, generation, configs, provider=None, *, active=None) -
         # A streaming or awaiting message without a chain was interrupted (for
         # example by a restart); with one, the client can attach to the turn.
         if running is None:
-            value = await asyncio.to_thread(conversations.interrupt_stale, project_id)
+            # A normal read must not take the write transaction used by the
+            # repair: publication can be in progress and the committed
+            # conversation is still readable. Only repair when a stale
+            # in-flight status is actually present.
+            if any(message.get('status') in {'streaming', 'awaiting_decision'}
+                   for message in value.get('messages', [])):
+                value = await asyncio.to_thread(conversations.interrupt_stale, project_id)
         else:
             value = {**value, 'activeTurnId': str(running.turn)}
         return value
